@@ -493,6 +493,17 @@ const AIDOT_SCENES = [
   ["All off", { power: false }],
 ];
 const AIDOT_COLORS = [["Red", [255, 0, 0]], ["Orange", [255, 90, 0]], ["Purple", [140, 0, 255]], ["Blue", [0, 60, 255]], ["Teal", [0, 200, 160]], ["Green", [0, 255, 40]]];
+let lsInfo = null;
+async function lsPost(body, label) {
+  if (READONLY) return;
+  aidotBusy = Date.now();
+  try {
+    const r = await fetch("/api/lightscenes", { method: "POST", headers: { "Content-Type": "application/json", "X-RX-UI": "1" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(await r.text());
+    const j = await r.json(); lsInfo = { ...lsInfo, ...j }; toast(label + (j.failed && j.failed.length ? ` (${j.failed.length} bulb(s) did not answer)` : ""));
+  } catch (e) { toast("Lights: " + e.message); }
+  aidotBusy = 0; setTimeout(aidotPoll, 900);
+}
 let aidotGroups = [], aidotBusy = 0, aidotK = [2700, 6500], aidotOpen = {};
 async function aidotSet(macs, change, label) {
   if (READONLY) return toast("Preview only: nothing is sent");
@@ -520,6 +531,15 @@ function aidotRender() {
     const sc = document.createElement("div"); sc.className = "chips small";
     AIDOT_SCENES.forEach(([t, c]) => sc.append(chip(t, false, () => aidotSet(macs, c, `${g.name}: ${t.replace("★ ", "")}`))));
     box.append(sc);
+    if (lsInfo && lsInfo.configured && lsInfo.group === g.name) {
+      const ls = document.createElement("div"); ls.className = "chips small"; ls.style.marginTop = "6px";
+      const lab = document.createElement("span"); lab.className = "muted"; lab.style.cssText = "font-size:13px;align-self:center;margin-right:4px"; lab.textContent = "Music scenes:";
+      ls.append(lab);
+      lsInfo.scenes.forEach((t) => ls.append(chip(t, lsInfo.active === t, () => lsPost({ apply: t }, `${g.name}: ${t}`))));
+      ls.append(chip(lsInfo.auto ? "Auto with input: On" : "Auto with input: Off", lsInfo.auto, () => lsPost({ auto: !lsInfo.auto }, `Music scenes follow the input: ${lsInfo.auto ? "off" : "on"}`)));
+      box.append(ls);
+      if (lsInfo.last) { const n = document.createElement("div"); n.className = "muted"; n.style.fontSize = "12px"; n.textContent = "Last: " + lsInfo.last; box.append(n); }
+    }
     const co = document.createElement("div"); co.className = "chips small"; co.style.marginTop = "6px";
     AIDOT_COLORS.forEach(([t, rgb]) => { const c = chip(t, false, () => aidotSet(macs, { power: true, rgb }, `${g.name}: ${t}`)); c.style.borderColor = `rgb(${rgb})`; co.append(c); });
     const pick = document.createElement("input"); pick.type = "color"; pick.value = "#ff8800"; pick.title = "Any color"; pick.disabled = READONLY;
@@ -556,6 +576,7 @@ async function aidotPoll() {
   if (!st.configured) return;
   $("#aidotcard").classList.remove("hidden");
   aidotGroups = st.groups || []; aidotK = [st.kmin || 2700, st.kmax || 6500];
+  try { lsInfo = await (await fetch("/api/lightscenes")).json(); } catch (e) { lsInfo = null; }
   aidotRender();
 }
 

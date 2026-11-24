@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-24: Light scenes that follow the receiver
+- New `light_scenes.py` (optional, needs the AiDot panel): named scenes (a white, or colors spread across the bulbs) as chips on the lights card, plus "Auto with input" that applies the scene mapped to an input when the receiver changes to it.
+- Safe by design: never acts on start or restart; an input must stay put 8 s (the HDMI watchdog's bounce never triggers it); never switches lights on that are all off; standby changes nothing. Every change is audited.
+- Config: `"light_scenes"` in config.json (see the module's docstring). The auto switch is saved in data/light-scenes-state.json.
+
 ## 2026-11-24: Stays up by itself
 - New `supervisor.py`: runs `server.py` (same arguments), restarts it 5 seconds after any exit, and writes `data/crash.log`
   (time, exit code, how long it ran, its last output) plus `data/server.log` (all output, rotated at 5 MB). Backs off to
