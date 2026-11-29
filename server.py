@@ -195,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
             if MUSIC is None:
                 return self.send(200, b'{"available": false}', "application/json")
             info = MUSIC.info()
-            info["palettes"] = list(LSCENES.scenes) if LSCENES else []
+            info["palettes"] = info.pop("palettes_all", [])
             return self.send(200, json.dumps(info).encode(), "application/json")
         if p == "/api/lifx/status":
             if LIFX is None:
@@ -462,8 +462,15 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.send(400, b"bad request")
         pal = req.get("palette")
-        if pal is not None and (not LSCENES or pal not in LSCENES.scenes):
-            return self.send(400, b"unknown scene")
+        if pal is not None and pal not in MUSIC.palettes():
+            return self.send(400, b"unknown colors")
+        if req.get("style") in ("Pulse", "Wave"):
+            MUSIC.style = req["style"]
+        if req.get("divide") in (1, 2, 4):
+            MUSIC.div = int(req["divide"])
+        if FX is not None:  # rows front to back, for the Wave style
+            FX._targets()
+            MUSIC.row_of, MUSIC.nrows = dict(FX.row_of), FX.nrows
         try:
             if req.get("on"):
                 if FX is not None and FX.running:
@@ -474,6 +481,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001  (mic missing, no bulbs answering)
             audit(f"{self.client_address[0]}  MUSIC start failed: {e}")
             return self.send(503, str(e).encode())
+        info["palettes"] = info.pop("palettes_all", [])
         return self.send(200, json.dumps(info).encode(), "application/json")
 
     def lifx_set(self):

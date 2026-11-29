@@ -42,6 +42,9 @@ class MusicLights:
         self.decay = max(80, min(2000, int(cfg.get("decay_ms", 300))))
         self.sens = max(1.0, min(4.0, float(cfg.get("sensitivity", 1.6))))
         self.shift_every = max(1, int(cfg.get("shift_every", 8)))
+        self.style = "Pulse"
+        self.div = max(1, int(cfg.get("divide", 2)))  # flash on every Nth beat: 1 = every beat, 2 = half tempo, 4 = quarter
+        self.row_of, self.nrows = {}, 1  # filled from the LIFX effects engine (rows front to back) when available
         self.lock = threading.Lock()
         self.on, self.stream, self.saved = False, None, {}
         self.palette_name, self.palette = None, []
@@ -93,8 +96,25 @@ class MusicLights:
         return None
 
     # ---------- palette ----------
+    def palettes(self):
+        """Names usable as Music colors: Rainbow, the LIFX color scenes, then the basement light scenes."""
+        import lifx_fx
+        lifx_cols = [n for n, v in lifx_fx.SCENES.items() if isinstance(v, list) and any(x and x[1] > 0 for x in v)]
+        scenes, _ = self.scenes_getter()
+        return ["Rainbow"] + lifx_cols + [n for n in scenes if n not in lifx_cols]
+
     def set_palette(self, name=None):
+        import lifx_fx
+        if name == "Rainbow" or (name and name in lifx_fx.SCENES and isinstance(lifx_fx.SCENES[name], list)):
+            if name == "Rainbow":
+                pal = [(int(h / 360 * 65535), 65535, 3500) for h in range(0, 360, 45)]
+            else:
+                pal = [(x[0], x[1], x[3]) for x in lifx_fx.SCENES[name] if x and x[1] > 0]
+            self.palette_name, self.palette = name, pal
+            return name
         scenes, active = self.scenes_getter()
+        if not name and (active not in scenes or not scenes[active].get("colors")):
+            return self.set_palette("Rainbow")  # white or no scene: use color
         name = name if name in scenes else (active if active in scenes else next(iter(scenes), None))
         pal = []
         if name:
@@ -107,7 +127,7 @@ class MusicLights:
         return self.palette_name
 
     def _hsbk(self, i, bright_pct):
-        h, s, k = self.palette[(i + self.beats // self.shift_every) % len(self.palette)]
+        h, s, k = self.palette[(i + self.beats // (self.shift_every * self.div)) % len(self.palette)]
         return h, s, int(bright_pct * 655.35), k
 
     # ---------- start / stop ----------
@@ -115,14 +135,44 @@ class MusicLights:
         import numpy as np, sounddevice as sd
         with self.lock:
             if self.on:
-                self.set_palette(palette)
+                if palette:
+                    self.set_palette(palette)
                 return self.info()
-            dev = self._find_mic(sd)
-            if dev is None:
+            mics = self._find_mics(sd)
+            if not mics:
                 raise RuntimeError(f"microphone {self.mic!r} not found")
             targets = self._targets(fresh=True)
             if not targets:
                 raise RuntimeError("no LIFX bulbs answering")
+
+            def cb(indata, frames, t, status):
+                strength, level = self.det.feed(indata[:, 0])
+                self.level = level
+                if strength:
+                    self.q.append(strength)
+                    self.wake.set()
+
+            stream, errors, info = None, [], None
+            for dev, api in mics:  # open the mic first; nothing changes on the bulbs until it works
+                try:
+                    info = sd.query_devices(dev)
+                    sr = int(info["default_samplerate"])
+                    self.det = _Detector(np, sr, self.sens)
+                    stream = sd.InputStream(device=dev, channels=1, samplerate=sr, blocksize=512, dtype="float32",
+                                            latency="low", callback=cb)
+                    stream.start()
+                    self.api = api
+                    break
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"{api}: {str(e)[:80]}")
+                    try:
+                        stream.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    stream = None
+            if stream is None:
+                self.last = "mic would not open"
+                raise RuntimeError("microphone would not open (" + "; ".join(errors) + ")")
             self.saved = {}
             for mac, ip in targets:
                 st = self._read_state(mac, ip)
@@ -133,23 +183,10 @@ class MusicLights:
             for i, (mac, ip) in enumerate(targets):
                 self._color(mac, ip, self._hsbk(i, self.base), 600)
                 self._send(mac, ip, SET_POWER, struct.pack("<HI", 65535, 600))
-            info = sd.query_devices(dev)
-            sr = int(info["default_samplerate"])
-            self.det = _Detector(np, sr, self.sens)
+            self.stream = stream
             self.on, self.last = True, "listening"
             threading.Thread(target=self._sender, daemon=True, name="music-sender").start()
-
-            def cb(indata, frames, t, status):
-                strength, level = self.det.feed(indata[:, 0])
-                self.level = level
-                if strength:
-                    self.q.append(strength)
-                    self.wake.set()
-
-            self.stream = sd.InputStream(device=dev, channels=1, samplerate=sr, blocksize=512, dtype="float32",
-                                         latency="low", callback=cb)
-            self.stream.start()
-            self.audit(f"MUSIC ON ({self.palette_name} colors, {len(targets)} bulbs, mic {info['name']})")
+            self.audit(f"MUSIC ON ({self.palette_name} colors, {len(targets)} bulbs, mic {info['name']} via {self.api})")
             return self.info()
 
     def stop(self, why="tapped"):
@@ -173,15 +210,15 @@ class MusicLights:
             self.audit(f"MUSIC OFF ({why}), {len(self.saved)} bulb(s) restored")
             return self.info()
 
-    def _find_mic(self, sd):
-        best = None
+    def _find_mics(self, sd):
+        """Every input matching the mic name, best Windows audio route first (WDM-KS last: it can fail to open)."""
+        rank_of = {"Windows WASAPI": 0, "MME": 1, "Windows DirectSound": 2, "Windows WDM-KS": 3}
+        out = []
         for i, d in enumerate(sd.query_devices()):
             if d["max_input_channels"] > 0 and self.mic.lower() in d["name"].lower():
                 api = sd.query_hostapis(d["hostapi"])["name"]
-                rank = 0 if "WASAPI" in api else 1 if "DirectSound" in api else 2
-                if best is None or rank < best[0]:
-                    best = (rank, i)
-        return best[1] if best else None
+                out.append((rank_of.get(api, 2), i, api))
+        return [(i, api) for _, i, api in sorted(out)]
 
     def _sender(self):
         while self.on:
@@ -195,13 +232,26 @@ class MusicLights:
                 self.beats += 1
                 now = time.time()
                 self.beat_times.append(now)
+                if (self.beats - 1) % self.div:
+                    continue  # half / quarter tempo: skip the in-between beats
                 peak = self.base + (self.peak - self.base) * min(1.0, 0.45 + 0.55 * strength)
                 targets = self._targets()
-                for i, (mac, ip) in enumerate(targets):
-                    self._color(mac, ip, self._hsbk(i, peak), 0)
-                time.sleep(0.02)
-                for i, (mac, ip) in enumerate(targets):
-                    self._color(mac, ip, self._hsbk(i, self.base), self.decay)
+                if self.style == "Wave" and self.nrows > 1:
+                    # the flash ripples from the front row (by the TV) to the back, ~70 ms per row
+                    for r in range(self.nrows):
+                        row = [(i, m, ip) for i, (m, ip) in enumerate(targets) if self.row_of.get(m, i) == r]
+                        for i, mac, ip in row:
+                            self._color(mac, ip, self._hsbk(i + r, peak), 0)
+                        time.sleep(0.02)
+                        for i, mac, ip in row:
+                            self._color(mac, ip, self._hsbk(i + r, self.base), self.decay)
+                        time.sleep(0.05)
+                else:
+                    for i, (mac, ip) in enumerate(targets):
+                        self._color(mac, ip, self._hsbk(i, peak), 0)
+                    time.sleep(0.02)
+                    for i, (mac, ip) in enumerate(targets):
+                        self._color(mac, ip, self._hsbk(i, self.base), self.decay)
 
     def info(self):
         bpm = None
@@ -210,7 +260,8 @@ class MusicLights:
             mid = gaps[len(gaps) // 2]
             if mid > 0:
                 bpm = round(60 / mid)
-        return {"available": True, "on": self.on, "palette": self.palette_name, "beats": self.beats, "bpm": bpm,
+        return {"available": True, "on": self.on, "palette": self.palette_name, "style": self.style, "styles": ["Pulse", "Wave"], "divide": self.div,
+                "palettes_all": self.palettes(), "beats": self.beats, "bpm": bpm,
                 "level_db": round(self.level, 1), "last": self.last}
 
 

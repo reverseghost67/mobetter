@@ -492,8 +492,14 @@ function musicRender() {
   const top = document.createElement("div"); top.className = "chips small";
   top.append(chip(musicInfo.on ? "♪ Music on" : "♪ Music", !!musicInfo.on, () => { if (!musicBusy) musicSet({ on: !musicInfo.on }, musicInfo.on ? "Music off: lights put back" : "Music on"); }));
   const st = document.createElement("span"); st.className = "muted"; st.style.cssText = "font-size:13px;align-self:center";
-  st.textContent = musicInfo.on ? `${musicInfo.palette || ""} colors` + (musicInfo.bpm ? ` · about ${musicInfo.bpm} bpm` : " · listening") : (musicInfo.last && musicInfo.last !== "off" ? musicInfo.last : "pulses to the beat from the mic");
+  st.textContent = musicInfo.on ? `${musicInfo.palette || ""} colors` + (musicInfo.bpm ? ` · music about ${musicInfo.bpm} bpm` + ((musicInfo.divide || 1) > 1 ? `, lights ${Math.round(musicInfo.bpm / musicInfo.divide)}` : "") : " · listening") : (musicInfo.last && musicInfo.last !== "off" ? musicInfo.last : "pulses to the beat from the mic");
   top.append(st); row.append(top);
+  if (musicInfo.on) {
+    const sty = document.createElement("div"); sty.className = "chips small"; sty.style.marginTop = "4px";
+    (musicInfo.styles || []).forEach((n) => sty.append(chip(n === "Wave" ? "≋ Wave" : "◉ Pulse", n === musicInfo.style, () => musicSet({ on: true, style: n }, n === "Wave" ? "Music: wave from the TV to the back" : "Music: whole room pulses"))));
+    [[1, "Every beat"], [2, "½ beat"], [4, "¼ beat"]].forEach(([d, t]) => sty.append(chip(t, (musicInfo.divide || 1) === d, () => musicSet({ on: true, divide: d }, `Music: ${t.toLowerCase()}`))));
+    row.append(sty);
+  }
   if (musicInfo.on && (musicInfo.palettes || []).length) {
     const pals = document.createElement("div"); pals.className = "chips small"; pals.style.marginTop = "4px";
     musicInfo.palettes.forEach((n) => pals.append(chip(n, n === musicInfo.palette, () => musicSet({ on: true, palette: n }, `Music: ${n} colors`))));
