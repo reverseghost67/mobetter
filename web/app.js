@@ -487,6 +487,39 @@ function musicRender() {
     row.append(pals);
   }
 }
+/* LIFX scenes (still looks) and effects (moving), from lifx_fx.py */
+let fxInfo = null, fxBusy = false;
+async function fxSet(body, label) {
+  if (READONLY) return toast("Preview only: nothing is sent");
+  fxBusy = true;
+  try {
+    const r = await fetch("/api/lifx/fx", { method: "POST", headers: { "Content-Type": "application/json", "X-RX-UI": "1" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(await r.text());
+    fxInfo = await r.json(); toast(label);
+  } catch (e) { toast("Lights: " + e.message); }
+  fxBusy = false; fxRender(); setTimeout(lightPoll, 1600);
+}
+function fxRender() {
+  let box = $("#fxrow");
+  if (!fxInfo || !fxInfo.available) { if (box) box.remove(); return; }
+  if (!box) { box = document.createElement("div"); box.id = "fxrow"; box.style.margin = "10px 0 2px"; ($("#musicrow") || $("#lightpresets")).after(box); }
+  box.innerHTML = "";
+  const lab = (t) => { const d = document.createElement("div"); d.className = "muted"; d.style.cssText = "font-size:12px;margin:6px 0 2px;letter-spacing:.04em"; d.textContent = t; return d; };
+  box.append(lab("SCENES"));
+  const sc = document.createElement("div"); sc.className = "chips small";
+  fxInfo.scenes.forEach((n) => sc.append(chip(n, n === fxInfo.scene && !fxInfo.running, () => fxSet({ scene: n }, n))));
+  box.append(sc);
+  box.append(lab("EFFECTS" + (fxInfo.running ? ` · running: ${fxInfo.running}` : "")));
+  const ef = document.createElement("div"); ef.className = "chips small";
+  fxInfo.effects.forEach((e) => { const c = chip(e.name, e.name === fxInfo.running, () => fxSet({ effect: e.name }, `${e.name}: ${e.about}`)); c.title = e.about; ef.append(c); });
+  if (fxInfo.running) ef.append(chip("■ Stop effect", false, () => fxSet({ stop: true }, "Effect stopped (lights stay as they are)")));
+  box.append(ef);
+}
+async function fxPoll() {
+  if (fxBusy) return;
+  try { fxInfo = await (await fetch("/api/lifx/fx")).json(); } catch (e) { return; }
+  fxRender();
+}
 async function musicPoll() {
   if (musicBusy) return;
   try { musicInfo = await (await fetch("/api/music/status")).json(); } catch (e) { return; }
@@ -501,6 +534,7 @@ async function lightPoll() {
   lightBulbs = st.bulbs || []; lightK = [st.kmin || 2500, st.kmax || 6500];
   lightRender();
   musicPoll();
+  fxPoll();
 }
 
 /* ---------- Kasa smart plugs (e.g. the office heater), through the server, all local ----------

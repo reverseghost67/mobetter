@@ -31,6 +31,7 @@ GAMES_PROCS = ("attractplus.exe", "mame.exe", "retroarch.exe")  # the only proce
 HDMI_WATCH = None  # hdmi_watch.HdmiWatch, only when "hdmi_watch" is set in config.json (Windows)
 AIDOT = None  # AiDot/Linkind Wi-Fi bulbs (aidot_lights.py), only when "aidot" is set in config.json
 KASA = None  # TP-Link Kasa smart plugs (kasa_plugs.py), only when "kasa" is set in config.json
+FX = None  # LIFX scenes and moving effects (lifx_fx.py), only when "lifx_fx" is true and LIFX is on
 MUSIC = None  # music mode for the LIFX bulbs (music_lights.py), only when "music" is set and LIFX is on
 LSCENES = None  # light scenes that follow the receiver (light_scenes.py), only when "light_scenes" is set and AiDot is on
 LIFX = None  # LIFX bulbs on the LAN (lifx.py), only when "lifx" lists bulbs in config.json
@@ -186,6 +187,10 @@ class Handler(BaseHTTPRequestHandler):
             if KASA is None:
                 return self.send(200, b'{"configured": false}', "application/json")
             return self.send(200, json.dumps({"configured": True, "plugs": KASA.status()}).encode(), "application/json")
+        if p == "/api/lifx/fx":
+            if FX is None:
+                return self.send(200, b'{"available": false}', "application/json")
+            return self.send(200, json.dumps({"available": True, **FX.info()}).encode(), "application/json")
         if p == "/api/music/status":
             if MUSIC is None:
                 return self.send(200, b'{"available": false}', "application/json")
@@ -424,6 +429,29 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, b"no answer from the plug")
         return self.send(200, b'{"ok":true}', "application/json")
 
+    def fx_set(self):
+        # {"scene": name} | {"effect": name} | {"stop": true}. Names only from lifx_fx.SCENES / EFFECTS.
+        if FX is None:
+            return self.send(404, b"LIFX scenes are not set up")
+        try:
+            req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+        except ValueError:
+            return self.send(400, b"bad request")
+        import lifx_fx
+        who = self.client_address[0]
+        try:
+            if req.get("stop"):
+                info = FX.stop(who=who)
+            elif req.get("scene") in lifx_fx.SCENES:
+                info = FX.apply_scene(req["scene"], who)
+            elif req.get("effect") in lifx_fx.EFFECTS:
+                info = FX.start_effect(req["effect"], who)
+            else:
+                return self.send(400, b"unknown scene or effect")
+        except Exception as e:  # noqa: BLE001
+            return self.send(503, str(e).encode())
+        return self.send(200, json.dumps({"available": True, **info}).encode(), "application/json")
+
     def music_set(self):
         # Music mode: {"on": true/false, "palette": optional scene name}. Starting saves the bulbs; stopping restores them.
         if MUSIC is None:
@@ -437,6 +465,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, b"unknown scene")
         try:
             if req.get("on"):
+                if FX is not None and FX.running:
+                    FX.stop(who=f"{self.client_address[0]} (Music)")
                 info = MUSIC.start(pal)
             else:
                 info = MUSIC.stop(f"tapped from {self.client_address[0]}")
@@ -449,6 +479,8 @@ class Handler(BaseHTTPRequestHandler):
         # LIFX: only bulbs listed in config.json (by MAC); only power, brightness 1-100 and warmth. Each change is audited.
         if LIFX is None:
             return self.send(404, b"no LIFX bulbs configured")
+        if FX is not None and FX.running:
+            FX.stop(who=f"{self.client_address[0]} (manual change)")
         n = int(self.headers.get("Content-Length", 0))
         try:
             req = json.loads(self.rfile.read(min(n, 2000)).decode("utf8") or "{}")
@@ -482,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
         self.rfile = io.BytesIO(self.rfile.read(min(n, 20000)) if n > 0 else b"")
         if not self.allowed():
             return self.send(403, b"private network only")
-        if self.path not in ("/api/xml", "/api/rename", "/api/waxwing/set", "/api/lifx/set", "/api/music/set", "/api/aidot/set", "/api/kasa/set", "/api/lightscenes") and not self.path.startswith(("/api/gtv/", "/api/glittervis/", "/api/games/")):
+        if self.path not in ("/api/xml", "/api/rename", "/api/waxwing/set", "/api/lifx/set", "/api/lifx/fx", "/api/music/set", "/api/aidot/set", "/api/kasa/set", "/api/lightscenes") and not self.path.startswith(("/api/gtv/", "/api/glittervis/", "/api/games/")):
             return self.send(404, b"not found")
         if self.headers.get("X-RX-UI") != "1":
             return self.send(403, b"missing page header")
@@ -500,6 +532,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.lifx_set()
         if self.path == "/api/music/set":
             return self.music_set()
+        if self.path == "/api/lifx/fx":
+            return self.fx_set()
         if self.path.startswith("/api/gtv/"):
             return self.gtv_command()
         if self.path.startswith("/api/glittervis/"):
@@ -635,6 +669,15 @@ def main(argv=None):
             return LSCENES.scenes, LSCENES.active or LSCENES.by_input.get(LSCENES.handled or "")
         MUSIC = music_lights.MusicLights(LIFX, CFG["music"], scenes_now, audit)
         print("Music mode: available (button on the LIFX panel)")
+    if CFG.get("lifx_fx") and LIFX is not None:
+        global FX
+        import lifx_fx
+
+        def take():
+            if MUSIC is not None and MUSIC.on:
+                MUSIC.stop("a LIFX scene or effect started")
+        FX = lifx_fx.LifxFx(LIFX, audit, on_take=take)
+        print(f"LIFX scenes: {len(lifx_fx.SCENES)} scenes, {len(lifx_fx.EFFECTS)} effects")
     if CFG.get("glittervis"):
         global GLV
         GLV = True
