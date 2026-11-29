@@ -392,7 +392,7 @@ const LIGHT_PRESETS = [
   ["Warm 50%", { power: true, brightness: 50, kelvin: 2700 }],
   ["All off", { power: false }],
 ];
-let lightBulbs = [], lightBusy = 0, lightK = [2500, 6500];
+let lightBulbs = [], lightBusy = 0, lightK = [2500, 6500], lightDetails = false;
 async function lightSet(macs, change, label) {
   if (READONLY) return toast("Preview only: nothing is sent");
   lightBusy = Date.now();
@@ -403,40 +403,67 @@ async function lightSet(macs, change, label) {
   } catch (e) { toast("Lights: " + e.message); }
   lightBusy = 0; setTimeout(lightPoll, 700);
 }
+const lightName = (b) => (/^\d+$/.test(b.label) ? "Light " + b.label : b.label);
+function lightSliders(target, macs, ref, prefix) {
+  // Brightness + warmth sliders that act on `macs`; `ref` gives the starting values.
+  [["Brightness", "brightness", 1, 100, 1, (v) => v + "%"], ["Warmth", "kelvin", lightK[0], lightK[1], 100, (v) => v + "K"]].forEach(([lab, key, mn, mx, st, fmt]) => {
+    const row = document.createElement("div"); row.className = "srow";
+    const lb = document.createElement("label"); lb.textContent = lab; const out = document.createElement("output");
+    const inp = document.createElement("input"); inp.type = "range"; inp.min = mn; inp.max = mx; inp.step = st; inp.disabled = READONLY;
+    inp.value = Math.max(mn, Math.min(mx, ref[key])); out.textContent = fmt(+inp.value);
+    inp.oninput = () => { lightBusy = Date.now(); out.textContent = fmt(+inp.value); };
+    inp.onchange = () => lightSet(macs, { [key]: +inp.value }, `${prefix}: ${fmt(+inp.value)}`);
+    row.append(lb, inp, out); target.append(row);
+  });
+}
 function lightRender() {
   const pre = $("#lightpresets"), body = $("#lightbody");
-  const all = lightBulbs.filter((b) => b.online).map((b) => b.mac);
+  const online = lightBulbs.filter((b) => b.online), all = online.map((b) => b.mac);
   if (!pre.childElementCount) LIGHT_PRESETS.forEach(([t, c]) => pre.append(chip(t, false, () => lightSet(lightBulbs.filter((b) => b.online).map((b) => b.mac), c, t))));
   if (Date.now() - lightBusy < 1500) return;
   body.innerHTML = "";
+  const compact = lightBulbs.length > 3;
+  if (compact) {
+    // Many bulbs: whole-room sliders, one On/Off chip per bulb, per-bulb sliders behind "Details".
+    if (online.length) {
+      const avg = (k) => Math.round(online.reduce((s, b) => s + (b[k] || 0), 0) / online.length);
+      const box = document.createElement("div"); box.style.margin = "8px 0 4px";
+      lightSliders(box, all, { brightness: avg("brightness"), kelvin: avg("kelvin") }, "All bulbs");
+      body.append(box);
+    }
+    const chips = document.createElement("div"); chips.className = "chips small"; chips.style.marginTop = "6px";
+    lightBulbs.forEach((b) => {
+      if (!b.online) { const c = chip(lightName(b) + " ?", false, () => toast(lightName(b) + " is not answering")); c.style.opacity = ".5"; chips.append(c); return; }
+      chips.append(chip(lightName(b), b.on, () => lightSet([b.mac], { power: !b.on }, `${lightName(b)} ${b.on ? "off" : "on"}`)));
+    });
+    chips.append(chip(lightDetails ? "Hide details" : "Details", lightDetails, () => { lightDetails = !lightDetails; lightRender(); }));
+    body.append(chips);
+    if (!lightDetails) { lightFinish(all); return; }
+  }
   lightBulbs.forEach((b) => {
     const box = document.createElement("div"); box.style.margin = "10px 0 4px";
     const head = document.createElement("div"); head.className = "chips small";
-    const name = document.createElement("span"); name.className = "muted"; name.style.cssText = "font-size:13px;align-self:center;min-width:70px"; name.textContent = "Light " + b.label;
+    const name = document.createElement("span"); name.className = "muted"; name.style.cssText = "font-size:13px;align-self:center;min-width:70px"; name.textContent = lightName(b);
     head.append(name);
     if (!b.online) { const n = document.createElement("span"); n.className = "muted"; n.style.fontSize = "13px"; n.textContent = "not answering"; head.append(n); body.append(head); return; }
-    head.append(chip(b.on ? "On" : "Off", b.on, () => lightSet([b.mac], { power: !b.on }, `Light ${b.label} ${b.on ? "off" : "on"}`)));
+    head.append(chip(b.on ? "On" : "Off", b.on, () => lightSet([b.mac], { power: !b.on }, `${lightName(b)} ${b.on ? "off" : "on"}`)));
     if (b.color) { const n = document.createElement("span"); n.className = "muted"; n.style.fontSize = "12px"; n.textContent = "(a color from the LIFX app)"; head.append(n); }
     box.append(head);
-    [["Brightness", "brightness", 1, 100, 1, (v) => v + "%"], ["Warmth", "kelvin", lightK[0], lightK[1], 100, (v) => v + "K"]].forEach(([lab, key, mn, mx, st, fmt]) => {
-      const row = document.createElement("div"); row.className = "srow";
-      const lb = document.createElement("label"); lb.textContent = lab; const out = document.createElement("output");
-      const inp = document.createElement("input"); inp.type = "range"; inp.min = mn; inp.max = mx; inp.step = st; inp.disabled = READONLY;
-      inp.value = Math.max(mn, Math.min(mx, b[key])); out.textContent = fmt(+inp.value);
-      inp.oninput = () => { lightBusy = Date.now(); out.textContent = fmt(+inp.value); };
-      inp.onchange = () => lightSet([b.mac], { [key]: +inp.value }, `Light ${b.label}: ${fmt(+inp.value)}`);
-      row.append(lb, inp, out); box.append(row);
-    });
+    lightSliders(box, [b.mac], b, lightName(b));
     body.append(box);
   });
+  lightFinish(all);
+}
+function lightFinish(all) {
   const on = lightBulbs.filter((b) => b.online && b.on).length;
-  $("#lightstate").textContent = all.length ? `${on} of ${all.length} on` : "not answering";
+  $("#lightstate").textContent = all.length ? `${on} of ${lightBulbs.length} on` + (all.length < lightBulbs.length ? `, ${lightBulbs.length - all.length} not answering` : "") : "not answering";
 }
 async function lightPoll() {
   if (document.hidden || Date.now() - lightBusy < 1500) return;
   let st; try { st = await (await fetch("/api/lifx/status")).json(); } catch (e) { return; }
   if (!st.configured) return;
   $("#lightcard").classList.remove("hidden");
+  if (st.title) $("#lighttitle").textContent = st.title;
   lightBulbs = st.bulbs || []; lightK = [st.kmin || 2500, st.kmax || 6500];
   lightRender();
 }
