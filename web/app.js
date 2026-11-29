@@ -395,6 +395,7 @@ const LIGHT_PRESETS = [
 let lightBulbs = [], lightBusy = 0, lightK = [2500, 6500], lightDetails = false;
 async function lightSet(macs, change, label) {
   if (READONLY) return toast("Preview only: nothing is sent");
+  if (musicInfo && musicInfo.on) { await musicSet({ on: false }, "Music off"); }
   lightBusy = Date.now();
   try {
     const r = await fetch("/api/lifx/set", { method: "POST", headers: { "Content-Type": "application/json", "X-RX-UI": "1" }, body: JSON.stringify({ macs, ...change }) });
@@ -458,6 +459,39 @@ function lightFinish(all) {
   const on = lightBulbs.filter((b) => b.online && b.on).length;
   $("#lightstate").textContent = all.length ? `${on} of ${lightBulbs.length} on` + (all.length < lightBulbs.length ? `, ${lightBulbs.length - all.length} not answering` : "") : "not answering";
 }
+/* Music mode (music_lights.py): the bulbs pulse on the beat from the mic, in a light scene's colors. */
+let musicInfo = null, musicBusy = false;
+async function musicSet(body, label) {
+  if (READONLY) return toast("Preview only: nothing is sent");
+  musicBusy = true;
+  try {
+    const r = await fetch("/api/music/set", { method: "POST", headers: { "Content-Type": "application/json", "X-RX-UI": "1" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(await r.text());
+    musicInfo = { ...musicInfo, ...(await r.json()) }; toast(label);
+  } catch (e) { toast("Music: " + e.message); }
+  musicBusy = false; musicRender(); setTimeout(lightPoll, 900);
+}
+function musicRender() {
+  let row = $("#musicrow");
+  if (!musicInfo || !musicInfo.available) { if (row) row.remove(); return; }
+  if (!row) { row = document.createElement("div"); row.id = "musicrow"; row.style.margin = "8px 0 2px"; $("#lightpresets").after(row); }
+  row.innerHTML = "";
+  const top = document.createElement("div"); top.className = "chips small";
+  top.append(chip(musicInfo.on ? "♪ Music on" : "♪ Music", !!musicInfo.on, () => { if (!musicBusy) musicSet({ on: !musicInfo.on }, musicInfo.on ? "Music off: lights put back" : "Music on"); }));
+  const st = document.createElement("span"); st.className = "muted"; st.style.cssText = "font-size:13px;align-self:center";
+  st.textContent = musicInfo.on ? `${musicInfo.palette || ""} colors` + (musicInfo.bpm ? ` · about ${musicInfo.bpm} bpm` : " · listening") : (musicInfo.last && musicInfo.last !== "off" ? musicInfo.last : "pulses to the beat from the mic");
+  top.append(st); row.append(top);
+  if (musicInfo.on && (musicInfo.palettes || []).length) {
+    const pals = document.createElement("div"); pals.className = "chips small"; pals.style.marginTop = "4px";
+    musicInfo.palettes.forEach((n) => pals.append(chip(n, n === musicInfo.palette, () => musicSet({ on: true, palette: n }, `Music: ${n} colors`))));
+    row.append(pals);
+  }
+}
+async function musicPoll() {
+  if (musicBusy) return;
+  try { musicInfo = await (await fetch("/api/music/status")).json(); } catch (e) { return; }
+  musicRender();
+}
 async function lightPoll() {
   if (document.hidden || Date.now() - lightBusy < 1500) return;
   let st; try { st = await (await fetch("/api/lifx/status")).json(); } catch (e) { return; }
@@ -466,6 +500,7 @@ async function lightPoll() {
   if (st.title) $("#lighttitle").textContent = st.title;
   lightBulbs = st.bulbs || []; lightK = [st.kmin || 2500, st.kmax || 6500];
   lightRender();
+  musicPoll();
 }
 
 /* ---------- Kasa smart plugs (e.g. the office heater), through the server, all local ----------
