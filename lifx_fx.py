@@ -69,8 +69,11 @@ def order_key(label, prefixes):
 
 
 class LifxFx:
-    def __init__(self, lifx, audit, on_take=None, order=None):
+    def __init__(self, lifx, audit, on_take=None, order=None, rows=None):
         self.lifx, self.audit, self.order = lifx, audit, list(order or [])
+        # rows: [["LF-01","LF-02"], ["LM-01","LM-02"], ...] front to back; bulbs in a row move together in waves
+        self.rows = [[str(x).lower() for x in r] for r in (rows or []) if r]
+        self.row_of = {}
         self.on_take = on_take  # called before we take the bulbs (e.g. stop Music)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("", 0))
@@ -80,7 +83,17 @@ class LifxFx:
     def _targets(self):
         st = {b["mac"]: b for b in self.lifx.status()}
         order = sorted(self.lifx.macs, key=lambda m: order_key(st.get(m, {}).get("label", m), self.order))
-        return [(m, self.lifx.ip[m]) for m in order if st.get(m, {}).get("online") and self.lifx.ip.get(m)]
+        tg = [(m, self.lifx.ip[m]) for m in order if st.get(m, {}).get("online") and self.lifx.ip.get(m)]
+        # row number per bulb (front = 0); without "lifx_rows" every bulb is its own row
+        self.row_of, self.nrows = {}, 0
+        for i, (m, _) in enumerate(tg):
+            lab = str(st.get(m, {}).get("label", "")).lower()
+            r = next((k for k, row in enumerate(self.rows) if lab in row), None)
+            self.row_of[m] = r if r is not None else (len(self.rows) + i if self.rows else i)
+        ranks = sorted(set(self.row_of.values()))
+        self.row_of = {m: ranks.index(r) for m, r in self.row_of.items()}
+        self.nrows = max(1, len(ranks))
+        return tg
 
     def _send(self, mac, ip, t, payload):
         try:
@@ -212,8 +225,8 @@ class LifxFx:
         t0, n = time.time(), len(tg)
         while not ev.is_set():
             t = time.time() - t0
-            for i, (mac, ip) in enumerate(tg):
-                ph = 2 * math.pi * (t / 9 - i / n)
+            for mac, ip in tg:
+                ph = 2 * math.pi * (t / 9 - self.row_of.get(mac, 0) / self.nrows)
                 self.color(mac, ip, C(205 + 12 * math.sin(ph / 2), 0.9, 28 + 24 * math.sin(ph)), 650)
             if self._wait(ev, 0.6):
                 return
@@ -238,8 +251,8 @@ class LifxFx:
         t0, n = time.time(), len(tg)
         while not ev.is_set():
             t = time.time() - t0
-            for i, (mac, ip) in enumerate(tg):
-                self.color(mac, ip, C(t * 6 + i * 360 / n, 1, 50), 1100)
+            for mac, ip in tg:
+                self.color(mac, ip, C(t * 6 + self.row_of.get(mac, 0) * 360 / self.nrows, 1, 50), 1100)
             if self._wait(ev, 1.0):
                 return
 

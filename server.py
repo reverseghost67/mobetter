@@ -676,7 +676,7 @@ def main(argv=None):
         def take():
             if MUSIC is not None and MUSIC.on:
                 MUSIC.stop("a LIFX scene or effect started")
-        FX = lifx_fx.LifxFx(LIFX, audit, on_take=take, order=CFG.get("lifx_order"))
+        FX = lifx_fx.LifxFx(LIFX, audit, on_take=take, order=CFG.get("lifx_order"), rows=CFG.get("lifx_rows"))
         print(f"LIFX scenes: {len(lifx_fx.SCENES)} scenes, {len(lifx_fx.EFFECTS)} effects")
     if CFG.get("glittervis"):
         global GLV
