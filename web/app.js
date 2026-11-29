@@ -44,7 +44,7 @@ function setOnline(ok, sub) {
 
 /* ---------- Home ---------- */
 const STREAMING = new Set(["Napster", "SiriusXM", "Pandora", "Spotify", "TIDAL", "Deezer", "AirPlay", "MusicCast Link", "SERVER", "NET RADIO", "Bluetooth", "USB", "Qobuz", "JUKE", "radiko.jp", "Amazon Music", "Alexa"]);
-const GROUP_ORDER = ["Streaming", "Tuner", "HDMI", "AV", "Audio", "Other"];
+const GROUP_ORDER = ["AV", "Streaming", "Tuner", "HDMI", "Audio", "Other"];
 function groupOf(p) {
   if (STREAMING.has(p)) return "Streaming";
   if (/^(TUNER|DAB)/i.test(p)) return "Tuner";
