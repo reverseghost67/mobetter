@@ -37,10 +37,25 @@ def pid_alive(pid):
         return False
 
 
+def boot_time():
+    """When this computer last started (seconds since the epoch), or 0 if unknown."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
+            return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000
+        with open("/proc/uptime") as f:
+            return time.time() - float(f.read().split()[0])
+    except Exception:
+        return 0
+
+
 def take_lock():
     try:
         old = int(open(LOCK).read().strip())
-        if old != os.getpid() and pid_alive(old):
+        # A lock written before this boot is stale: after a restart Windows can give the old number to another program.
+        stale = os.path.getmtime(LOCK) < boot_time() - 5
+        if old != os.getpid() and not stale and pid_alive(old):
             return False
     except (OSError, ValueError):
         pass
