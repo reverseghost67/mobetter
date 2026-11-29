@@ -531,7 +531,7 @@ async function lightPoll() {
   if (!st.configured) return;
   $("#lightcard").classList.remove("hidden");
   if (st.title) $("#lighttitle").textContent = st.title;
-  lightBulbs = st.bulbs || []; lightK = [st.kmin || 2500, st.kmax || 6500];
+  lightBulbs = (st.bulbs || []).slice().sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { numeric: true })); lightK = [st.kmin || 2500, st.kmax || 6500];
   lightRender();
   musicPoll();
   fxPoll();
