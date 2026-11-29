@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-29: LIFX scenes, effects, zones and Music mode
+- LIFX panel: title from config (`lifx_title`), compact layout for many bulbs (whole-room sliders, one chip per bulb in room order, per-bulb sliders behind Details), zone buttons per row (`lifx_rows` + `lifx_zone_names`).
+- New `lifx_fx.py`: 12 color scenes (Movie night and Cinema blue light by row, front row off) and 10 moving effects (Breathe, Fireplace, Candlelight, Aurora, Ocean waves, Thunderstorm, Rainbow, Party, Sunrise 20 min, Wind down 30 min). Effects follow the room order (`lifx_order`, `lifx_rows`). At most ~4 messages a second per bulb.
+- New `music_lights.py`: Music mode from a USB mic (sounddevice + numpy): bass-beat detection with an adaptive threshold; Pulse or Wave (front to back); every, half or quarter beat; colors from Rainbow, the LIFX color scenes or the light scenes. Opens the mic on the first Windows audio route that works (WASAPI, MME, DirectSound, then WDM-KS) before touching the bulbs; stopping restores every bulb.
+- One controller at a time: effects, Music and manual changes stop each other cleanly. New API: GET/POST /api/lifx/fx, GET /api/music/status, POST /api/music/set.
+- `tools/restart-mobetter-mini.ps1`: an example Windows restart script that only stops the MoBetter python process (a broader match once stopped its own PowerShell window).
+
 ## 2026-11-24: Light scenes that follow the receiver
 - New `light_scenes.py` (optional, needs the AiDot panel): named scenes (a white, or colors spread across the bulbs) as chips on the lights card, plus "Auto with input" that applies the scene mapped to an input when the receiver changes to it.
 - Safe by design: never acts on start or restart; an input must stay put 8 s (the HDMI watchdog's bounce never triggers it); never switches lights on that are all off; standby changes nothing. Every change is audited.

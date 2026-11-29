@@ -20,6 +20,7 @@ A modern, dark, minimal web page for controlling a Yamaha AV receiver from your 
 - **Parks Audio Waxwing phono preamp (optional):** a Waxwing card with output (analog / digital 24/48 / 24/96), gain with MM and MC presets, load, mode, EQ curve, Magic, DeRumble, tone, filters, balance, volume and a cue mute, plus live levels. See [Waxwing](#parks-audio-waxwing-optional) below.
 - **More than one receiver:** run one copy of MoBetter per receiver, each in its own folder with its own `--port`, and add `"peers": [{"name": "Office", "port": 8781}]` to each `config.json`. Every page then shows a small button that jumps to the others.
 - **AiDot / Linkind Wi-Fi bulbs (optional):** a lights card with scene buttons, colors, brightness and warmth per group, all local after a one-time sign-in that fetches each bulb's key (`pip install python-aidot`; config `"aidot": {"devices_file": ..., "groups": [...]}`, see `aidot_lights.py`).
+- **LIFX bulbs (optional, all local, no account):** a lights panel with presets, whole-room and per-bulb brightness and warmth, **zones** (rows of cans), **12 scenes** (Movie night, Sunset, Ocean, Neon, Galaxy...), **10 moving effects** (Breathe, Fireplace, Aurora, Ocean waves, Thunderstorm, Rainbow, Sunrise, Wind down...) and a **Music mode** that flashes the bulbs on the beat from a USB mic (Pulse or a Wave from the front of the room to the back; every, half or quarter beat). See [LIFX](#optional-lifx-bulbs-scenes-effects-and-music-mode).
 - **Arrange the boxes:** drag any box by its title to move it. The order is remembered in that browser. Wide screens get four columns.
 - **Setup:** every group of the receiver's own settings, with the right control for each (choices, number ranges, text), live values, and a filter box.
 - **Phone friendly,** installable to your home screen.
@@ -126,6 +127,24 @@ Each copy of MoBetter talks to one receiver. For a second receiver (another room
 4. Optional extras (Google TV, Waxwing, lights, HDMI watchdog) are per copy; leave them out of the second `config.json` unless that room has them.
 
 Tip: give each receiver a fixed address in your router, so a power cut never breaks the link.
+
+## Optional: LIFX bulbs, scenes, effects and Music mode
+LIFX bulbs are controlled over LIFX's own LAN protocol (UDP 56700): no cloud, no account, standard library only. Fast (a few ms per change), so they can follow music.
+
+1. Set the bulbs up in the LIFX app on your **2.4 GHz** Wi-Fi and give them names. Name them by where they are, for example `LF-01`, `LF-02` (front), `LM-01`, `LM-02` (middle), `Back-01`...
+2. Add them to `config.json` by MAC (shown in the LIFX app); addresses are found by broadcast:
+   ```
+   "lifx": [{"mac": "d0:73:d5:..:..:.."}, ...],
+   "lifx_title": "Basement LIFX",
+   "lifx_fx": true,
+   "lifx_order": ["LF", "LM", "Back"],
+   "lifx_rows": [["LF-01","LF-02"], ["LM-01","LM-02"], ["Back-01","Back-02"], ["Back-03","Back-04"]],
+   "lifx_zone_names": ["Front", "Middle", "Back", "Far back"],
+   "music": {"mic": "Snowball", "base": 30, "peak": 100, "decay_ms": 300, "sensitivity": 1.6, "divide": 2}
+   ```
+   `lifx_order` / `lifx_rows` tell the moving effects which way the room runs (front first); `lifx_zone_names` adds a zone button per row.
+3. **Music mode** needs a USB microphone on the computer running MoBetter and `pip install sounddevice numpy`. `"mic"` is part of the mic's Windows name. It listens for the bass beat, flashes every bulb (or a wave, row by row) and fades back; tapping it off puts every bulb back the way it was. Use `"divide": 2` if the lights look frantic (half tempo).
+4. Only one thing drives the bulbs at a time: a scene or effect stops Music, Music stops an effect, and any preset or slider stops an effect. Every change is written to the audit log.
 
 ## Optional: AiDot / Linkind Wi-Fi bulbs
 A lights card for AiDot bulbs (sold as Linkind; made by Leedarson): scene buttons (Warm 50%, Bright, Relax, Movie, All on/off), color chips and an any-color picker, brightness and warmth for each group, and each bulb's own on/off. Control is local (TCP on your home network) once each bulb's key is known.
