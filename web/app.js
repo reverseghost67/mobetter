@@ -392,7 +392,7 @@ const LIGHT_PRESETS = [
   ["Warm 50%", { power: true, brightness: 50, kelvin: 2700 }],
   ["All off", { power: false }],
 ];
-let lightBulbs = [], lightBusy = 0, lightK = [2500, 6500], lightDetails = false;
+let lightBulbs = [], lightBusy = 0, lightK = [2500, 6500], lightDetails = false, lightZones = [];
 async function lightSet(macs, change, label) {
   if (READONLY) return toast("Preview only: nothing is sent");
   if (musicInfo && musicInfo.on) { await musicSet({ on: false }, "Music off"); }
@@ -431,6 +431,19 @@ function lightRender() {
       const box = document.createElement("div"); box.style.margin = "8px 0 4px";
       lightSliders(box, all, { brightness: avg("brightness"), kelvin: avg("kelvin") }, "All bulbs");
       body.append(box);
+    }
+    if (lightZones.length) {
+      // Zones (rows of cans, front by the TV to the back): tap = all on if any is off, else all off.
+      const zl = document.createElement("div"); zl.className = "muted"; zl.style.cssText = "font-size:12px;margin:8px 0 2px;letter-spacing:.04em"; zl.textContent = "ZONES";
+      const zc = document.createElement("div"); zc.className = "chips small";
+      lightZones.forEach((z) => {
+        const want = new Set(z.labels.map((l) => String(l).toLowerCase()));
+        const bs = lightBulbs.filter((b) => b.online && want.has(String(b.label).toLowerCase()));
+        const allOn = bs.length > 0 && bs.every((b) => b.on);
+        const c = chip(z.name, allOn, () => bs.length ? lightSet(bs.map((b) => b.mac), { power: !allOn }, `${z.name} ${allOn ? "off" : "on"}`) : toast(`${z.name}: no bulbs answering`));
+        c.title = z.labels.join(", "); zc.append(c);
+      });
+      body.append(zl, zc);
     }
     const chips = document.createElement("div"); chips.className = "chips small"; chips.style.marginTop = "6px";
     lightBulbs.forEach((b) => {
@@ -531,6 +544,7 @@ async function lightPoll() {
   if (!st.configured) return;
   $("#lightcard").classList.remove("hidden");
   if (st.title) $("#lighttitle").textContent = st.title;
+  lightZones = st.zones || [];
   lightBulbs = (st.bulbs || []).slice().sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { numeric: true })); lightK = [st.kmin || 2500, st.kmax || 6500];
   lightRender();
   musicPoll();

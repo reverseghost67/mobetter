@@ -31,8 +31,9 @@ def W(kelvin, bright_pct):
 
 # ---------- still scenes: a list of looks, spread across the bulbs in turn (None = that bulb off) ----------
 SCENES = {
-    "Movie night": [W(2200, 4)],
-    "Cinema blue": [C(225, 0.9, 4), None],
+    # {"rows": [...]} = one look per row, front (by the TV) to back; without rows in config, the first look is used
+    "Movie night": {"rows": [None, W(2200, 3), W(2200, 6), W(2200, 9)]},
+    "Cinema blue": {"rows": [None, C(225, 0.9, 3), C(225, 0.9, 5), C(225, 0.9, 7)]},
     "Cozy": [W(2400, 35)],
     "Reading": [W(4000, 85)],
     "Daylight": [W(5500, 100)],
@@ -120,7 +121,11 @@ class LifxFx:
             self.on_take()
         tg = self._targets()
         for i, (mac, ip) in enumerate(tg):
-            look = looks[i % len(looks)]
+            if isinstance(looks, dict):
+                rows = looks["rows"]
+                look = rows[min(self.row_of.get(mac, 0), len(rows) - 1)] if self.rows else next(x for x in rows if x)
+            else:
+                look = looks[i % len(looks)]
             if look is None:
                 self.power(mac, ip, False, 1500)
             else:

@@ -201,7 +201,8 @@ class Handler(BaseHTTPRequestHandler):
             if LIFX is None:
                 return self.send(200, b'{"configured": false}', "application/json")
             import lifx
-            return self.send(200, json.dumps({"configured": True, "title": CFG.get("lifx_title", "Lights"), "kmin": lifx.K_MIN, "kmax": lifx.K_MAX, "bulbs": LIFX.status()}).encode(), "application/json")
+            zones = [{"name": n, "labels": r} for n, r in zip(CFG.get("lifx_zone_names") or [], CFG.get("lifx_rows") or [])]
+            return self.send(200, json.dumps({"configured": True, "zones": zones, "title": CFG.get("lifx_title", "Lights"), "kmin": lifx.K_MIN, "kmax": lifx.K_MAX, "bulbs": LIFX.status()}).encode(), "application/json")
         if p == "/api/games/status":
             if not GAMES:
                 return self.send(200, b'{"configured": false}', "application/json")
