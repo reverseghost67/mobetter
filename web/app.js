@@ -545,7 +545,8 @@ async function lightPoll() {
   $("#lightcard").classList.remove("hidden");
   if (st.title) $("#lighttitle").textContent = st.title;
   lightZones = st.zones || [];
-  lightBulbs = (st.bulbs || []).slice().sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { numeric: true })); lightK = [st.kmin || 2500, st.kmax || 6500];
+  const zoneIdx = (b) => { const l = String(b.label).toLowerCase(); const i = lightZones.findIndex((z) => z.labels.some((x) => String(x).toLowerCase() === l)); return i < 0 ? 99 : i; };
+  lightBulbs = (st.bulbs || []).slice().sort((a, b) => zoneIdx(a) - zoneIdx(b) || String(a.label).localeCompare(String(b.label), undefined, { numeric: true })); lightK = [st.kmin || 2500, st.kmax || 6500];
   lightRender();
   musicPoll();
   fxPoll();
