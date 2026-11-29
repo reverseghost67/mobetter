@@ -21,6 +21,7 @@ A modern, dark, minimal web page for controlling a Yamaha AV receiver from your 
 - **More than one receiver:** run one copy of MoBetter per receiver, each in its own folder with its own `--port`, and add `"peers": [{"name": "Office", "port": 8781}]` to each `config.json`. Every page then shows a small button that jumps to the others.
 - **AiDot / Linkind Wi-Fi bulbs (optional):** a lights card with scene buttons, colors, brightness and warmth per group, all local after a one-time sign-in that fetches each bulb's key (`pip install python-aidot`; config `"aidot": {"devices_file": ..., "groups": [...]}`, see `aidot_lights.py`).
 - **LIFX bulbs (optional, all local, no account):** a lights panel with presets, whole-room and per-bulb brightness and warmth, **zones** (rows of cans), **12 scenes** (Movie night, Sunset, Ocean, Neon, Galaxy...), **10 moving effects** (Breathe, Fireplace, Aurora, Ocean waves, Thunderstorm, Rainbow, Sunrise, Wind down...) and a **Music mode** that flashes the bulbs on the beat from a USB mic (Pulse or a Wave from the front of the room to the back; every, half or quarter beat). See [LIFX](#optional-lifx-bulbs-scenes-effects-and-music-mode).
+- **Kodi (optional, Windows):** a card that starts Kodi on the TV, one-tap buttons that play a chosen file or playlist (handy for Dolby Atmos demos: Kodi bitstreams TrueHD Atmos / Dolby Digital Plus Atmos to the receiver), and Stop. See [Kodi](#optional-kodi-card).
 - **Arrange the boxes:** drag any box by its title to move it. The order is remembered in that browser. Wide screens get four columns.
 - **Setup:** every group of the receiver's own settings, with the right control for each (choices, number ranges, text), live values, and a filter box.
 - **Phone friendly,** installable to your home screen.
@@ -145,6 +146,23 @@ LIFX bulbs are controlled over LIFX's own LAN protocol (UDP 56700): no cloud, no
    `lifx_order` / `lifx_rows` tell the moving effects which way the room runs (front first); `lifx_zone_names` adds a zone button per row.
 3. **Music mode** needs a USB microphone on the computer running MoBetter and `pip install sounddevice numpy`. `"mic"` is part of the mic's Windows name. It listens for the bass beat, flashes every bulb (or a wave, row by row) and fades back; tapping it off puts every bulb back the way it was. Use `"divide": 2` if the lights look frantic (half tempo).
 4. Only one thing drives the bulbs at a time: a scene or effect stops Music, Music stops an effect, and any preset or slider stops an effect. Every change is written to the audit log.
+
+## Optional: Kodi card
+For a PC that is connected to the receiver by HDMI (for example a mini PC under the TV). MoBetter cannot show windows itself (it runs in the background), so it starts Kodi through Windows scheduled tasks that run as the TV's user ("Interactive" logon).
+
+1. Install Kodi. For Dolby Atmos: Settings > System > Audio: output device = the WASAPI HDMI output, Allow passthrough on, passthrough device = the same output, Dolby Digital (Plus), Dolby TrueHD and DTS-HD on.
+2. Create a scheduled task named `Kodi` that runs `kodi.exe` as the TV's user, logon type Interactive. A task that runs `kodi.exe "<file>"` opens Kodi straight into that file.
+3. Optional, for playlists and for playing without restarting Kodi: in Kodi turn on Settings > Services > Control > "Allow remote control via HTTP" with a user name and password, on a free port.
+4. `config.json`:
+   ```
+   "kodi": {"task": "Kodi",
+            "plays": [{"label": "My Atmos demo", "task": "Kodi-Demo"},
+                      {"label": "My playlist", "open": "C:\Media\Playlist.m3u"}],
+            "rpc": {"url": "http://127.0.0.1:8090/jsonrpc", "user": "...", "password": "..."},
+            "guisettings": "C:\Users\<tv user>\AppData\Roaming\Kodi\userdata\guisettings.xml",
+            "enforce": {"videoscreen.screenmode": "WINDOW"}}
+   ```
+   `"task"` plays start Kodi with a file; `"open"` plays go through Kodi's remote control (Kodi 21 will not open a playlist given on its command line). `"enforce"` settings are written into Kodi's settings file before each start (Kodi rewrites that file when it closes); `WINDOW` keeps Kodi out of full screen.
 
 ## Optional: AiDot / Linkind Wi-Fi bulbs
 A lights card for AiDot bulbs (sold as Linkind; made by Leedarson): scene buttons (Warm 50%, Bright, Relax, Movie, All on/off), color chips and an any-color picker, brightness and warmth for each group, and each bulb's own on/off. Control is local (TCP on your home network) once each bulb's key is known.

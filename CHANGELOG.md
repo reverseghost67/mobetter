@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-29 (evening): Kodi card; AV inputs first
+- New optional Kodi card (config `"kodi"`): Start on the TV, one-tap plays and Stop (polite first, then forced). Plays either start Kodi with a file (a scheduled task) or open a file/playlist through Kodi's JSON-RPC remote control (works for playlists and without restarting Kodi; falls back to playing the folder).
+- `"enforce"`: chosen Kodi settings (e.g. windowed instead of full screen, the remote-control port) are written into Kodi's settings file before every start.
+- Inputs box: the AV group now comes first.
+
 ## 2026-11-29: LIFX scenes, effects, zones and Music mode
 - LIFX panel: title from config (`lifx_title`), compact layout for many bulbs (whole-room sliders, one chip per bulb in room order, per-bulb sliders behind Details), zone buttons per row (`lifx_rows` + `lifx_zone_names`).
 - New `lifx_fx.py`: 12 color scenes (Movie night and Cinema blue light by row, front row off) and 10 moving effects (Breathe, Fireplace, Candlelight, Aurora, Ocean waves, Thunderstorm, Rainbow, Party, Sunrise 20 min, Wind down 30 min). Effects follow the room order (`lifx_order`, `lifx_rows`). At most ~4 messages a second per bulb.
