@@ -333,6 +333,30 @@ function glvChip(label, cmd, on, title) {
   const b = document.createElement("button"); b.className = "chip" + (on ? " on" : ""); b.textContent = label;
   if (title) b.title = title; b.onclick = () => glv(cmd); return b;
 }
+/* Kodi media player on the TV (started through scheduled tasks on this PC) */
+let kodiBusy = 0;
+async function kodiCmd(cmd, label) {
+  if (READONLY) return toast("Preview only: nothing is sent");
+  kodiBusy = Date.now();
+  try {
+    const r = await fetch("/api/kodi/" + cmd, { method: "POST", headers: { "X-RX-UI": "1" } });
+    if (!r.ok) throw new Error(await r.text());
+    toast(label);
+  } catch (e) { toast("Kodi: " + e.message); }
+  setTimeout(kodiPoll, 2500);
+}
+async function kodiPoll() {
+  if (document.hidden) return;
+  let st; try { st = await (await fetch("/api/kodi/status")).json(); } catch (e) { return; }
+  if (!st.configured) return;
+  $("#kodicard").classList.remove("hidden");
+  const run = $("#kodirun"); run.innerHTML = "";
+  $("#kodistate").textContent = st.running ? "on the TV" : "off";
+  $("#kodinote").textContent = !st.running && Date.now() - kodiBusy < 10000 ? "Starting on the TV…" : "Movies and music, Dolby Atmos to the receiver.";
+  if (!st.running) run.append(chip("▶ Start on the TV", false, () => kodiCmd("start", "Kodi starting on the TV")));
+  (st.plays || []).forEach((t, i) => run.append(chip("▶ " + t, false, () => kodiCmd("play/" + i, `Kodi: playing ${t}`))));
+  if (st.running) run.append(chip("■ Stop", false, () => kodiCmd("stop", "Kodi closed")));
+}
 async function glvPoll() {
   if (document.hidden) return;
   let st; try { st = await (await fetch("/api/glittervis/status")).json(); } catch (e) { return; }
@@ -769,6 +793,7 @@ function buildPeers(peers) {
   refresh(); setInterval(() => { if (!dragging || Date.now() - dragging > 2500) { dragging = 0; refresh(); } }, 1500);
   waxPoll(); setInterval(waxPoll, 3000);
   glvPoll(); setInterval(glvPoll, 3000);
+  kodiPoll(); setInterval(kodiPoll, 4000);
   gamesPoll(); setInterval(gamesPoll, 5000);
   lightPoll(); setInterval(lightPoll, 5000);
   aidotPoll(); setInterval(aidotPoll, 5000);

@@ -24,6 +24,7 @@ PORT = 8780  # fixed on purpose: the start scripts open this address, and the po
 CFG = {"receiver": None, "model": "", "firmware": ""}
 GTV = None  # Google TV remote (gtv.py), only when a Google TV address is configured
 GTV_SCREEN = None  # Google TV screen view (gtv.GTVScreen), same address
+KODI = None  # Kodi media player on this PC (config "kodi": {"plays": [{"label": ..., "task": ...}]}), started through scheduled tasks
 GLV = False  # GlitterVis visualizer on this PC (control port 127.0.0.1:8795), only when "glittervis": true in config.json
 GLV_CMD = re.compile(r"(start|stop|next|prev|lock|calm|title|fullscreen|window|size/(small|medium|large)|scene/[a-z]{1,12})")
 GAMES = False  # GlitterMame games menu on this PC (scheduled task "GlitterMame"), only when "games": true in config.json
@@ -94,6 +95,15 @@ def identify_receiver():
         raise RuntimeError(f"{CFG['receiver']} did not answer like a Yamaha receiver (HTTP {st})")
     pick = lambda tag: (re.search(rf"<{tag}>([^<]*)</{tag}>", text) or [None, ""])[1]
     return pick("Model_Name"), pick("Version")
+
+
+def kodi_running():
+    """True when kodi.exe is running (Windows tasklist)."""
+    import subprocess
+    try:
+        return '"kodi.exe"' in subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10).stdout.lower()
+    except Exception:
+        return False
 
 
 def games_running():
@@ -207,6 +217,11 @@ class Handler(BaseHTTPRequestHandler):
             if not GAMES:
                 return self.send(200, b'{"configured": false}', "application/json")
             return self.send(200, json.dumps({"configured": True, "running": games_running()}).encode(), "application/json")
+        if p == "/api/kodi/status":
+            if KODI is None:
+                return self.send(200, b'{"configured": false}', "application/json")
+            return self.send(200, json.dumps({"configured": True, "running": kodi_running(),
+                                              "plays": [x["label"] for x in KODI.get("plays", [])]}).encode(), "application/json")
         if p == "/api/glittervis/status":
             if not GLV:
                 return self.send(200, b'{"configured": false}', "application/json")
@@ -333,6 +348,46 @@ class Handler(BaseHTTPRequestHandler):
                 urllib.request.urlopen("http://127.0.0.1:8795/cmd/" + ("quit" if what == "stop" else what), timeout=2).read()
         except Exception as e:
             return self.send(502, f"GlitterVis: {e}".encode()[:300])
+        return self.send(200, b'{"ok":true}', "application/json")
+
+    def kodi_command(self):
+        # Kodi: "start" runs the "Kodi" scheduled task (opens Kodi on the TV's desktop session); "play/<n>" runs the task of
+        # plays[n] (Kodi opening straight into that file); "stop" closes kodi.exe (politely first). Each press is audited.
+        if KODI is None:
+            return self.send(404, b"Kodi not configured")
+        import subprocess, time as _t
+        what = self.path[len("/api/kodi/"):]
+        task = None
+        if what == "start":
+            task = KODI.get("task", "Kodi")
+        elif re.fullmatch(r"play/\d{1,2}", what):
+            n = int(what.split("/")[1])
+            plays = KODI.get("plays", [])
+            if n >= len(plays):
+                return self.send(400, b"unknown item")
+            task = plays[n]["task"]
+            if kodi_running():  # Kodi only takes a file on start: close the running one first
+                subprocess.run(["taskkill", "/IM", "kodi.exe"], capture_output=True, timeout=15)
+                for _ in range(10):
+                    _t.sleep(0.5)
+                    if not kodi_running():
+                        break
+                subprocess.run(["taskkill", "/IM", "kodi.exe", "/F"], capture_output=True, timeout=15)
+        elif what != "stop":
+            return self.send(400, b"unknown command")
+        audit(f"{self.client_address[0]}  KODI {what}" + (f" (task {task})" if task else ""))
+        if task:
+            r = subprocess.run(["schtasks", "/run", "/tn", task], capture_output=True, text=True, timeout=15)
+            if r.returncode != 0:
+                return self.send(502, ("could not start: " + (r.stderr or r.stdout)).encode()[:300])
+        else:
+            subprocess.run(["taskkill", "/IM", "kodi.exe"], capture_output=True, timeout=15)
+            for _ in range(10):
+                _t.sleep(0.5)
+                if not kodi_running():
+                    break
+            if kodi_running():
+                subprocess.run(["taskkill", "/IM", "kodi.exe", "/F"], capture_output=True, timeout=15)
         return self.send(200, b'{"ok":true}', "application/json")
 
     def games_command(self):
@@ -523,7 +578,7 @@ class Handler(BaseHTTPRequestHandler):
         self.rfile = io.BytesIO(self.rfile.read(min(n, 20000)) if n > 0 else b"")
         if not self.allowed():
             return self.send(403, b"private network only")
-        if self.path not in ("/api/xml", "/api/rename", "/api/waxwing/set", "/api/lifx/set", "/api/lifx/fx", "/api/music/set", "/api/aidot/set", "/api/kasa/set", "/api/lightscenes") and not self.path.startswith(("/api/gtv/", "/api/glittervis/", "/api/games/")):
+        if self.path not in ("/api/xml", "/api/rename", "/api/waxwing/set", "/api/lifx/set", "/api/lifx/fx", "/api/music/set", "/api/aidot/set", "/api/kasa/set", "/api/lightscenes") and not self.path.startswith(("/api/gtv/", "/api/glittervis/", "/api/games/", "/api/kodi/")):
             return self.send(404, b"not found")
         if self.headers.get("X-RX-UI") != "1":
             return self.send(403, b"missing page header")
@@ -547,6 +602,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.gtv_command()
         if self.path.startswith("/api/glittervis/"):
             return self.glittervis_command()
+        if self.path.startswith("/api/kodi/"):
+            return self.kodi_command()
         if self.path.startswith("/api/games/"):
             return self.games_command()
         n = int(self.headers.get("Content-Length", 0))
@@ -687,6 +744,10 @@ def main(argv=None):
                 MUSIC.stop("a LIFX scene or effect started")
         FX = lifx_fx.LifxFx(LIFX, audit, on_take=take, order=CFG.get("lifx_order"), rows=CFG.get("lifx_rows"))
         print(f"LIFX scenes: {len(lifx_fx.SCENES)} scenes, {len(lifx_fx.EFFECTS)} effects")
+    if CFG.get("kodi"):
+        global KODI
+        KODI = CFG["kodi"] if isinstance(CFG["kodi"], dict) else {}
+        print(f"Kodi panel: on ({len(KODI.get('plays', []))} one-tap item(s))")
     if CFG.get("glittervis"):
         global GLV
         GLV = True
