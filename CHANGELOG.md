@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-11-29 (night): survives a Windows restart
+- `supervisor.py`: a lock file written before the current boot is now ignored. After a restart Windows can give the old supervisor's process number to another program, so a second MoBetter copy (e.g. a second receiver on another port) refused to start, thinking it was already running. Tip: give each copy's boot task a ~45 s delay so it starts after the network is up.
+
 ## 2026-11-29 (evening): Kodi card; AV inputs first
 - New optional Kodi card (config `"kodi"`): Start on the TV, one-tap plays and Stop (polite first, then forced). Plays either start Kodi with a file (a scheduled task) or open a file/playlist through Kodi's JSON-RPC remote control (works for playlists and without restarting Kodi; falls back to playing the folder).
 - `"enforce"`: chosen Kodi settings (e.g. windowed instead of full screen, the remote-control port) are written into Kodi's settings file before every start.
