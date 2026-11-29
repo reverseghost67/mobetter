@@ -667,7 +667,7 @@ def main(argv=None):
             if not LSCENES:
                 return {}, None
             return LSCENES.scenes, LSCENES.active or LSCENES.by_input.get(LSCENES.handled or "")
-        MUSIC = music_lights.MusicLights(LIFX, CFG["music"], scenes_now, audit)
+        MUSIC = music_lights.MusicLights(LIFX, CFG["music"], scenes_now, audit, order=CFG.get("lifx_order"))
         print("Music mode: available (button on the LIFX panel)")
     if CFG.get("lifx_fx") and LIFX is not None:
         global FX
@@ -676,7 +676,7 @@ def main(argv=None):
         def take():
             if MUSIC is not None and MUSIC.on:
                 MUSIC.stop("a LIFX scene or effect started")
-        FX = lifx_fx.LifxFx(LIFX, audit, on_take=take)
+        FX = lifx_fx.LifxFx(LIFX, audit, on_take=take, order=CFG.get("lifx_order"))
         print(f"LIFX scenes: {len(lifx_fx.SCENES)} scenes, {len(lifx_fx.EFFECTS)} effects")
     if CFG.get("glittervis"):
         global GLV

@@ -33,8 +33,8 @@ def hsbk_from_rgb(rgb, kelvin=3500):
 
 
 class MusicLights:
-    def __init__(self, lifx, cfg, scenes_getter, audit):
-        self.lifx, self.audit = lifx, audit
+    def __init__(self, lifx, cfg, scenes_getter, audit, order=None):
+        self.lifx, self.audit, self.order = lifx, audit, list(order or [])
         self.scenes_getter = scenes_getter  # -> (scenes dict, active scene name or None)
         self.mic = str(cfg.get("mic", "Snowball"))
         self.base = max(1, min(100, int(cfg.get("base", 30))))
@@ -60,8 +60,10 @@ class MusicLights:
     def _targets(self, fresh=False):
         """(mac, ip) of the answering bulbs. fresh=True asks every bulb (slow, ~0.5 s each worst case); otherwise the cached list."""
         if fresh or not getattr(self, "tg", None):
+            from lifx_fx import order_key
             st = {b["mac"]: b for b in self.lifx.status()}
-            self.tg = [(m, self.lifx.ip.get(m)) for m in self.lifx.macs if st.get(m, {}).get("online") and self.lifx.ip.get(m)]
+            macs = sorted(self.lifx.macs, key=lambda m: order_key(st.get(m, {}).get("label", m), self.order))
+            self.tg = [(m, self.lifx.ip.get(m)) for m in macs if st.get(m, {}).get("online") and self.lifx.ip.get(m)]
             self.tg_time = time.time()
         return self.tg
 

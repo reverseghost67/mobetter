@@ -7,7 +7,7 @@ time; starting a scene, another effect, a preset or Music stops the running effe
 
 Everything is audited ("LIFX SCENE", "LIFX EFFECT", "LIFX EFFECT STOP").
 """
-import math, random, socket, struct, threading, time
+import math, random, re, socket, struct, threading, time
 
 SET_COLOR, SET_POWER = 102, 117
 
@@ -59,9 +59,18 @@ EFFECTS = {
 }
 
 
+def order_key(label, prefixes):
+    """Room order for moving effects: config "lifx_order" lists name prefixes in walking order, e.g. ["LF", "LM", "Back"]
+    (front by the TV, middle by the couch, back). Within a prefix, natural number order (01, 02, ...)."""
+    label = str(label)
+    rank = next((i for i, p in enumerate(prefixes or []) if label.lower().startswith(str(p).lower())), len(prefixes or []))
+    nums = [int(n) for n in re.findall(r"\d+", label)]
+    return (rank, re.sub(r"\d+", "", label).lower(), nums)
+
+
 class LifxFx:
-    def __init__(self, lifx, audit, on_take=None):
-        self.lifx, self.audit = lifx, audit
+    def __init__(self, lifx, audit, on_take=None, order=None):
+        self.lifx, self.audit, self.order = lifx, audit, list(order or [])
         self.on_take = on_take  # called before we take the bulbs (e.g. stop Music)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("", 0))
@@ -70,7 +79,7 @@ class LifxFx:
 
     def _targets(self):
         st = {b["mac"]: b for b in self.lifx.status()}
-        order = sorted(self.lifx.macs, key=lambda m: str(st.get(m, {}).get("label", m)))
+        order = sorted(self.lifx.macs, key=lambda m: order_key(st.get(m, {}).get("label", m), self.order))
         return [(m, self.lifx.ip[m]) for m in order if st.get(m, {}).get("online") and self.lifx.ip.get(m)]
 
     def _send(self, mac, ip, t, payload):
