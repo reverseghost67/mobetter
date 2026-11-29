@@ -97,6 +97,62 @@ def identify_receiver():
     return pick("Model_Name"), pick("Version")
 
 
+def kodi_rpc(method, params=None, timeout=4):
+    """Call Kodi's JSON-RPC (config "kodi": {"rpc": {"url", "user", "password"}}); returns the result or raises."""
+    import base64
+    rpc = (KODI or {}).get("rpc") or {}
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+    req = urllib.request.Request(rpc.get("url", "http://127.0.0.1:8080/jsonrpc"), data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    if rpc.get("user"):
+        req.add_header("Authorization", "Basic " + base64.b64encode(f"{rpc['user']}:{rpc.get('password', '')}".encode()).decode())
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        out = json.loads(r.read().decode("utf8"))
+    if "error" in out:
+        raise RuntimeError(str(out["error"])[:200])
+    return out.get("result")
+
+
+def kodi_prep():
+    """Before Kodi starts: make sure its saved settings hold what config "kodi" -> "enforce" lists (e.g. windowed, remote-control
+    port), in the file "guisettings". Kodi rewrites that file when it closes, so this is checked on every start."""
+    gs, want = (KODI or {}).get("guisettings"), (KODI or {}).get("enforce") or {}
+    if not gs or not want or not os.path.exists(gs) or kodi_running():
+        return
+    try:
+        s = open(gs, encoding="utf8").read()
+        new = s
+        for k, v in want.items():
+            pat = re.compile(r'<setting id="%s"[^>]*?(?:/>|>[^<]*</setting>)' % re.escape(k))
+            line = '<setting id="%s">%s</setting>' % (k, v)
+            new = pat.sub(line, new, count=1) if pat.search(new) else new.replace("</settings>", "    " + line + "\n</settings>")
+        if new != s:
+            open(gs, "w", encoding="utf8").write(new)
+            audit("KODI settings enforced: " + ", ".join(f"{k}={v}" for k, v in want.items()))
+    except Exception as e:  # noqa: BLE001
+        audit(f"KODI settings check failed: {e}")
+
+
+def kodi_open(path):
+    """Start Kodi on the TV if needed, wait for its remote control, then play a file or playlist (folder as fallback)."""
+    import subprocess, time as _t, os as _os
+    if not kodi_running():
+        kodi_prep()
+        subprocess.run(["schtasks", "/run", "/tn", KODI.get("task", "Kodi")], capture_output=True, timeout=15)
+    for _ in range(40):
+        try:
+            kodi_rpc("JSONRPC.Ping", timeout=2)
+            break
+        except Exception:
+            _t.sleep(1)
+    else:
+        raise RuntimeError("Kodi did not answer")
+    try:
+        kodi_rpc("Player.Open", {"item": {"file": path}}, timeout=10)
+    except Exception:
+        kodi_rpc("Player.Open", {"item": {"directory": _os.path.dirname(path)}}, timeout=10)
+
+
 def kodi_running():
     """True when kodi.exe is running (Windows tasklist)."""
     import subprocess
@@ -365,6 +421,13 @@ class Handler(BaseHTTPRequestHandler):
             plays = KODI.get("plays", [])
             if n >= len(plays):
                 return self.send(400, b"unknown item")
+            if plays[n].get("open"):  # played through Kodi's remote control (works for playlists, and without restarting Kodi)
+                audit(f"{self.client_address[0]}  KODI {what} ({plays[n]['label']})")
+                try:
+                    kodi_open(plays[n]["open"])
+                except Exception as e:
+                    return self.send(502, f"Kodi: {e}".encode()[:300])
+                return self.send(200, b'{"ok":true}', "application/json")
             task = plays[n]["task"]
             if kodi_running():  # Kodi only takes a file on start: close the running one first
                 subprocess.run(["taskkill", "/IM", "kodi.exe"], capture_output=True, timeout=15)
@@ -377,6 +440,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, b"unknown command")
         audit(f"{self.client_address[0]}  KODI {what}" + (f" (task {task})" if task else ""))
         if task:
+            kodi_prep()
             r = subprocess.run(["schtasks", "/run", "/tn", task], capture_output=True, text=True, timeout=15)
             if r.returncode != 0:
                 return self.send(502, ("could not start: " + (r.stderr or r.stdout)).encode()[:300])
