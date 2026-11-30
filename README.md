@@ -11,7 +11,7 @@ A modern, dark, minimal web page for controlling a Yamaha AV receiver from your 
 
 ![Setup screens, one group open](docs/setup-desktop.png)
 
-<p><img src="docs/lights-desktop.png" alt="LIFX lights panel: presets, Music mode, scenes, effects, zones" width="300"> &nbsp; <img src="docs/kodi-desktop.png" alt="Kodi card with one-tap Dolby Atmos plays" width="340" valign="top"></p>
+<p><img src="docs/lights-desktop.png" alt="LIFX lights panel: presets, Music mode, scenes, effects, zones" width="300"> &nbsp; <img src="docs/waxwing-desktop.png" alt="Parks Audio Waxwing phono preamp card over Bluetooth: output, load, mode, EQ curve, gain, tone, levels" width="300" valign="top"> &nbsp; <img src="docs/kodi-desktop.png" alt="Kodi card with one-tap Dolby Atmos plays" width="340" valign="top"></p>
 
 ## What you get
 - **Home:** power, volume (with a maximum you set), mute, every input with your own names, sound programs, Straight / Enhancer / Pure Direct, bass, treble, subwoofer, scenes.
