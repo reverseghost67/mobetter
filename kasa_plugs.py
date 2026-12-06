@@ -2,7 +2,7 @@
 older plugs such as the HS103).
 
 config.json:
-    "kasa": {"plugs": [{"name": "Office heater", "host": "192.168.0.166", "mac": "5C:A6:E6:5A:2C:5C",
+    "kasa": {"plugs": [{"name": "Office heater", "host": "192.168.0.50", "mac": "AA:BB:CC:DD:EE:FF",
                         "auto_off_minutes": 180}]}
 Only plugs listed here are ever touched. "mac" is optional but recommended: if the plug's address changes (DHCP),
 MoBetter finds it again by MAC with a broadcast.
