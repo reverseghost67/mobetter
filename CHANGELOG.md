@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06: neon blue boxes; new screenshots
+- Every box (card) now has a neon blue outline with a soft glow, and box titles are neon blue at 16px (were 12px), so the boxes stand apart on the dark page. The plugs panel is now titled "Smart plugs".
+- New screenshots in `docs/`: Home on desktop and on a phone (from the pretend receiver, `tools/demo_receiver.py`), Setup on an RX-A3070, and the LIFX, Waxwing and Kodi boxes, all showing the new outlines.
+
 ## 2026-12-06: Kasa plugs with newer firmware (TP-Link login)
 - `kasa_plugs.py`: newer plug firmware (e.g. an HS103 bought in late 2026, KLAP) answers only after a TP-Link account login. MoBetter now reads an optional login file encrypted with Windows DPAPI (machine scope; default `C:\MediaTools\secrets\kasa-login.bin`, override with `"kasa": {"login_file": ...}`) and uses it for discovery. No file = exactly the old behavior; the login is never logged or shown.
 - `tools/save-kasa-login.ps1`: the owner types the login on the MediaTools PC; it is encrypted, locked to Administrators/SYSTEM/the service account, tested on every plug, and the Office page restarts. Relaunches itself in Windows PowerShell 5.1 if started from PowerShell 7, checks for Administrator, logs progress (never the login) and stays open at the end.

@@ -7,9 +7,11 @@ A modern, dark, minimal web page for controlling a Yamaha AV receiver from your 
 > **Status: early. Built and tested on an RX-A3070; also running on a TSR-5830 (the RX-V583's twin), where the Home page and the settings list load and show live status.** Other Yamaha models should work, because the page builds itself from your own receiver's list of settings, but that is not proven yet. If you try it, a *Compatibility report* (Issues tab) is the most useful thing you can send.
 > **Not affiliated with Yamaha.** "Yamaha" is a trademark of its owner, used here only to say which products this works with. **Use at your own risk:** the Setup screens can change things like speaker settings, and even factory-reset a receiver. Anything risky asks you to confirm first.
 
-![MoBetter Home screen on an RX-A3070](docs/home-desktop.png)
+![MoBetter Home screen: every box has a neon blue outline (shown with the pretend receiver in tools/demo_receiver.py)](docs/home-desktop.png)
 
-![Setup screens, one group open](docs/setup-desktop.png)
+<p><img src="docs/home-phone.png" alt="MoBetter Home screen on a phone" width="260"></p>
+
+![Setup screens on an RX-A3070, one group open](docs/setup-desktop.png)
 
 <p><img src="docs/lights-desktop.png" alt="LIFX lights panel: presets, Music mode, scenes, effects, zones" width="300"> &nbsp; <img src="docs/waxwing-desktop.png" alt="Parks Audio Waxwing phono preamp card over Bluetooth: output, load, mode, EQ curve, gain, tone, levels" width="300" valign="top"> &nbsp; <img src="docs/kodi-desktop.png" alt="Kodi card with one-tap Dolby Atmos plays" width="340" valign="top"></p>
 
