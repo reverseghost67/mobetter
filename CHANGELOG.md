@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-06: Kasa plugs with newer firmware (TP-Link login)
+- `kasa_plugs.py`: newer plug firmware (e.g. an HS103 bought in late 2026, KLAP) answers only after a TP-Link account login. MoBetter now reads an optional login file encrypted with Windows DPAPI (machine scope; default `C:\MediaTools\secrets\kasa-login.bin`, override with `"kasa": {"login_file": ...}`) and uses it for discovery. No file = exactly the old behavior; the login is never logged or shown.
+- `tools/save-kasa-login.ps1`: the owner types the login on the MediaTools PC; it is encrypted, locked to Administrators/SYSTEM/the service account, tested on every plug, and the Office page restarts. Relaunches itself in Windows PowerShell 5.1 if started from PowerShell 7, checks for Administrator, logs progress (never the login) and stays open at the end.
+- `tools/test-kasa-login.py`: lists every plug on the network as OK/FAIL with the saved login.
+- Tip: if a new plug still refuses a correct login, remove it from the Kasa app and add it back (that fixed it here); TP-Link's Me > Settings > Third-Party Compatibility switch may also matter.
+
 ## 2026-11-29 (night): survives a Windows restart
 - `supervisor.py`: a lock file written before the current boot is now ignored. After a restart Windows can give the old supervisor's process number to another program, so a second MoBetter copy (e.g. a second receiver on another port) refused to start, thinking it was already running. Tip: give each copy's boot task a ~45 s delay so it starts after the network is up.
 
