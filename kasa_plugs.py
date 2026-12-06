@@ -10,18 +10,48 @@ MoBetter finds it again by MAC with a broadcast.
 auto_off_minutes: a safety timer, meant for heaters. MoBetter turns the plug off once it has been ON for that long,
 however it was switched on (MoBetter, the Kasa app, or the button on the plug). It counts from the moment MoBetter
 first sees it on, so after a MoBetter restart the full time starts again. Nothing here ever switches a plug ON by itself.
+Newer plug firmware (e.g. an HS103 bought in late 2026) answers only after a TP-Link account login. That login is
+read from a file encrypted with Windows DPAPI (machine scope), written by tools/save-kasa-login.ps1, which the owner
+runs and types into himself. Default path below; override with "kasa": {"login_file": "..."}. No file = no login,
+and the older plugs work exactly as before. The login is never logged or shown.
 Library: pip install python-kasa
 """
-import asyncio, re, threading, time
+import asyncio, json, os, re, sys, threading, time
 
 MAC_OK = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 POLL_SECONDS = 20
+LOGIN_FILE = r"C:\MediaTools\secrets\kasa-login.bin"
+
+
+def load_login(path=LOGIN_FILE):
+    """Return kasa.Credentials from the DPAPI-encrypted login file, or None if there is none / it can't be read."""
+    if sys.platform != "win32" or not path or not os.path.isfile(path):
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    try:
+        raw = open(path, "rb").read()
+        src = BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char)))
+        out = BLOB()
+        if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
+            return None
+        data = ctypes.string_at(out.pbData, out.cbData)
+        ctypes.windll.kernel32.LocalFree(out.pbData)
+        d = json.loads(data.decode("utf-8"))
+        from kasa import Credentials
+        return Credentials(d["username"], d["password"]) if d.get("username") and d.get("password") else None
+    except Exception:
+        return None
 
 
 class Kasa:
     def __init__(self, cfg, audit=None):
         import kasa  # noqa: F401 (fail early if the library is missing)
         self.audit = audit or (lambda m: None)
+        self.creds = load_login(cfg.get("login_file") or LOGIN_FILE)
         self.plugs = []
         for i, p in enumerate(cfg.get("plugs") or []):
             host, name = str(p.get("host", "")).strip(), str(p.get("name", "")).strip()[:40]
@@ -42,7 +72,7 @@ class Kasa:
     async def _connect(self, p):
         from kasa import Discover
         try:
-            dev = await Discover.discover_single(p["host"], timeout=4)
+            dev = await Discover.discover_single(p["host"], timeout=4, credentials=self.creds)
             await dev.update()
             if p["mac"] and dev.mac.upper() != p["mac"]:  # someone else now has that address
                 raise OSError("different device at that address")
@@ -51,7 +81,7 @@ class Kasa:
         except Exception:
             if not p["mac"]:
                 raise
-        found = await Discover.discover(timeout=6)  # find it again by MAC
+        found = await Discover.discover(timeout=6, credentials=self.creds)  # find it again by MAC
         for ip, dev in found.items():
             if dev.mac.upper() == p["mac"]:
                 await dev.update()
