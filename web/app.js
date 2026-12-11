@@ -2,7 +2,9 @@
 const $ = (s) => document.querySelector(s);
 const READONLY = new URLSearchParams(location.search).has("readonly");   // ?readonly=1 : look, but every control is disabled and nothing is sent
 const wrap = (inner, cmd = "PUT") => `<YAMAHA_AV cmd="${cmd}">${inner}</YAMAHA_AV>`;
-let schema = [], online = false, dragging = 0, lastState = null, ceilTenths = -200;
+let schema = [], online = false, dragging = 0, lastState = null, ceilTenths = null, rxMaxTenths = 165;
+// Volume ceiling: the receiver's own Max Volume (read at start), lowered further only if the user set a Preference.
+const cap = () => (ceilTenths == null ? rxMaxTenths : Math.min(ceilTenths, rxMaxTenths));
 
 async function xml(body, confirm) {
   const r = await fetch("/api/xml", { method: "POST", headers: { "Content-Type": "text/xml", "X-RX-UI": "1", ...(confirm ? { "X-Confirm": "yes" } : {}) }, body });
@@ -114,10 +116,10 @@ function render(d) {
   const val = +txt(d, "Volume > Lvl > Val"); const volEl = $("#vol");
   $("#volnum").textContent = isNaN(val) ? "--" : (val / 10).toFixed(1);
   if (!dragging) volEl.value = val;
-  volEl.max = Math.min(165, ceilTenths);
+  volEl.max = cap();
   const muted = txt(d, "Volume > Mute") !== "Off";
   $("#mute").classList.toggle("on", muted); $("#mute").textContent = muted ? "Muted" : "Mute";
-  $("#volnote").textContent = val > ceilTenths ? `Above your ${(ceilTenths / 10).toFixed(1)} dB maximum` : "";
+  $("#volnote").textContent = val > cap() ? `Above your ${(cap() / 10).toFixed(1)} dB maximum` : "";
   setOnline(true, `${on ? "On" : "Standby"} · ${txt(d, "Program_Sel > Current > Sound_Program") || ""}`);
 
   // inputs
@@ -175,7 +177,7 @@ async function refresh() {
 function wire() {
   const vol = $("#vol");
   const sendVol = debounce((v) => put(`<Main_Zone><Volume><Lvl><Val>${v}</Val><Exp>1</Exp><Unit>dB</Unit></Lvl></Volume></Main_Zone>`), 220);
-  const setVol = (v) => { v = Math.max(-805, Math.min(ceilTenths, Math.round(v / 5) * 5)); vol.value = v; $("#volnum").textContent = (v / 10).toFixed(1); sendVol(v); };
+  const setVol = (v) => { v = Math.max(-805, Math.min(cap(), Math.round(v / 5) * 5)); vol.value = v; $("#volnum").textContent = (v / 10).toFixed(1); sendVol(v); };
   vol.oninput = () => { dragging = Date.now(); setVol(+vol.value); };
   vol.onchange = () => { setTimeout(() => (dragging = 0), 600); };
   $("#vup").onclick = () => { dragging = Date.now(); setVol(+vol.value + 5); setTimeout(() => (dragging = 0), 900); };
@@ -198,10 +200,10 @@ function buildSetup(cfg) {
   const cats = [...new Set(schema.map((n) => n.cat).filter(Boolean))];
   const box = $("#cats");
   const pref = document.createElement("div"); pref.className = "card"; pref.style.margin = "14px 0";
-  pref.innerHTML = `<h2>Preferences (this browser)</h2><label class="field"><span>Maximum volume the sliders and buttons allow, in dB</span><input id="ceil" type="number" step="0.5" min="-80" max="16.5" style="width:120px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px"></label>`;
+  pref.innerHTML = `<h2>Preferences (this browser)</h2><label class="field"><span>Maximum volume the sliders and buttons allow, in dB (leave empty to use the receiver's own maximum)</span><input id="ceil" type="number" step="0.5" min="-80" max="16.5" placeholder="receiver max" style="width:120px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px"></label>`;
   $("#catbody").before(pref);
-  const ceil = pref.querySelector("#ceil"); ceil.value = (ceilTenths / 10).toFixed(1);
-  ceil.onchange = () => { const v = Math.max(-80, Math.min(16.5, +ceil.value || 0)); ceilTenths = Math.round(v * 10); try { localStorage.setItem("ceil", ceilTenths); } catch (e) {} toast("Maximum volume " + v.toFixed(1) + " dB"); refresh(); };
+  const ceil = pref.querySelector("#ceil"); ceil.value = ceilTenths == null ? "" : (ceilTenths / 10).toFixed(1);
+  ceil.onchange = () => { if (ceil.value.trim() === "") { ceilTenths = null; try { localStorage.removeItem("ceil"); } catch (e) {} toast("Maximum volume: receiver's own (" + (rxMaxTenths / 10).toFixed(1) + " dB)"); refresh(); return; } const v = Math.max(-80, Math.min(16.5, +ceil.value || 0)); ceilTenths = Math.round(v * 10); try { localStorage.setItem("ceil", ceilTenths); } catch (e) {} toast("Maximum volume " + v.toFixed(1) + " dB"); refresh(); };
   const zrow = document.createElement("label"); zrow.className = "field"; zrow.style.marginTop = "12px";
   zrow.innerHTML = `<span><input id="zones" type="checkbox"> Also show Zone 2, 3 and 4 settings (hidden by default)</span>`; pref.append(zrow);
   const zb = zrow.querySelector("#zones"); zb.checked = SETUP.zones;
@@ -779,7 +781,8 @@ function buildPeers(peers) {
 }
 
 (async function init() {
-  try { const c = Number(localStorage.getItem("ceil")); if (!isNaN(c) && localStorage.getItem("ceil") !== null) ceilTenths = c; } catch (e) {}
+  // -200 was the old built-in default (-20 dB); a stored -200 is treated as "not set" so the receiver's own maximum applies.
+  try { const raw = localStorage.getItem("ceil"); const c = Number(raw); if (raw !== null && !isNaN(c) && c !== -200) ceilTenths = c; else if (raw !== null) localStorage.removeItem("ceil"); } catch (e) {}
   wire();
   if (READONLY) $("#sub").textContent = "preview (read-only)";
   try {
@@ -787,6 +790,7 @@ function buildPeers(peers) {
     const cfg = await (await fetch("/api/config")).json();
     if (cfg.model) { document.title = "MoBetter · " + cfg.model; $("#model").textContent = cfg.model; }
     buildPeers(cfg.peers || []);
+    try { const m = await get("<Main_Zone><Volume><Max_Lvl>GetParam</Max_Lvl></Volume></Main_Zone>"); const mv = +txt(m, "Max_Lvl > Val"); if (!isNaN(mv) && mv > -805 && mv <= 165) rxMaxTenths = mv; } catch (e) {}
     await loadLists(); buildSetup(cfg); buildListen();
   } catch (e) { setOnline(false); }
   makeDraggable();
